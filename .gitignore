@@ -1,0 +1,4 @@
+# Built by ./bootstrap.sh and ./gc
+/compiler/gamecube
+/examples/*/gamecube
+node_modules/

@@ -1,0 +1,55 @@
+#!/bin/sh
+# gc: the GameCube Compiler.
+# Runs the self-hosted compiler (compiler/gamecube, built by ./bootstrap.sh),
+# which turns gamecube into C, then burns that C into a native binary with cc.
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+compiler=$here/compiler/gamecube
+
+oops() {
+  printf '%s\n%s\n%s\n%s\n' "An error has occurred." "$1" "$2" \
+    "Turn the power off and refer to the gc Instruction Booklet (README.md)." >&2
+  exit 1
+}
+
+run=0
+disc=
+for arg in "$@"; do
+  case $arg in
+    --run) run=1 ;;
+    *)
+      [ -z "$disc" ] || oops "gc: you inserted more than one disc." "The GameCube has one disc tray. Pass one gamecube.gamecube."
+      disc=$arg
+      ;;
+  esac
+done
+disc=${disc:-gamecube.gamecube}
+name=$(basename -- "$disc")
+
+[ "$name" = gamecube.gamecube ] ||
+  oops "$name: Disc Read Error. gc only reads files named exactly gamecube.gamecube." "Rename it: mv $name gamecube.gamecube"
+[ -f "$disc" ] ||
+  oops "$disc: there is no disc in the tray." 'Create gamecube.gamecube and start it with "Nintendo".'
+[ -x "$compiler" ] ||
+  oops "gc: the compiler has not been burned yet ($compiler is missing)." "Run ./bootstrap.sh once to build it. It needs bun and cc."
+
+work=$(mktemp -d) || exit 1
+trap 'rm -rf "$work"' EXIT
+
+"$compiler" < "$disc" > "$work/gamecube.c" ||
+  oops "gc: the compiler itself crashed while reading $disc." "Your source is untouched. Rebuild the compiler with ./bootstrap.sh and try again."
+# The compiler writes errors into its output, starting at this line.
+if grep -aqx 'An error has occurred.' "$work/gamecube.c"; then
+  sed -n '/^An error has occurred\.$/,$p' "$work/gamecube.c" >&2
+  exit 1
+fi
+
+out=$(dirname -- "$disc")/gamecube
+"${CC:-cc}" -O1 -o "$out" "$work/gamecube.c" ||
+  oops "cc: the C compiler failed while burning the disc." "Your gamecube.gamecube is fine. Check that a working C compiler is installed, or set CC."
+
+if [ "$run" = 1 ]; then
+  "$out"
+else
+  echo "Nintendo! Burned $out" >&2
+fi
